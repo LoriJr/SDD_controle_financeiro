@@ -1,3 +1,4 @@
+import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
@@ -62,3 +63,92 @@ def test_tipo_invalido_retorna_422_no_formato_padrao():
         )
     assert r.status_code == 422
     assert set(r.json()) == {"erro"}
+
+
+# ---------- Aula 2: edição, exclusão e validação ----------
+
+
+VALIDA = {"data": "2026-12-10", "descricao": "Mercado", "valor": 100, "tipo": "saida"}
+
+
+def criar(c: TestClient, **campos) -> dict:
+    r = c.post("/transacoes", json={**VALIDA, **campos})
+    assert r.status_code == 201
+    return r.json()
+
+
+def test_put_altera_campos_e_reflete_no_get():
+    with novo_cliente() as c:
+        t = criar(c)
+        novo = {"data": "2026-12-11", "descricao": "Salário", "valor": 4500.5, "tipo": "entrada"}
+        r = c.put(f"/transacoes/{t['id']}", json=novo)
+        assert r.status_code == 200
+        assert r.json() == {"id": t["id"], **novo}
+        assert c.get("/transacoes").json() == [{"id": t["id"], **novo}]
+
+
+def test_delete_remove_e_depois_retorna_404():
+    with novo_cliente() as c:
+        t = criar(c)
+        r = c.delete(f"/transacoes/{t['id']}")
+        assert r.status_code == 204
+        assert r.content == b""
+        assert c.get("/transacoes").json() == []
+        assert c.delete(f"/transacoes/{t['id']}").status_code == 404
+        assert c.put(f"/transacoes/{t['id']}", json=VALIDA).status_code == 404
+
+
+def test_id_inexistente_retorna_404():
+    with novo_cliente() as c:
+        for r in (c.put("/transacoes/999", json=VALIDA), c.delete("/transacoes/999")):
+            assert r.status_code == 404
+            assert r.json() == {"erro": "Transação não encontrada"}
+
+
+INVALIDOS = [
+    ({"valor": 0}, "valor deve ser maior que zero"),
+    ({"valor": -10}, "valor deve ser maior que zero"),
+    ({"valor": 0.001}, "valor deve ser maior que zero"),
+    ({"valor": "abc"}, "valor deve ser um número"),
+    ({"tipo": "outro"}, "tipo deve ser 'entrada' ou 'saida'"),
+    ({"tipo": "Entrada"}, "tipo deve ser 'entrada' ou 'saida'"),
+    ({"data": "10/12/2026"}, "data deve estar no formato YYYY-MM-DD e ser uma data válida"),
+    ({"data": "2026-02-30"}, "data deve estar no formato YYYY-MM-DD e ser uma data válida"),
+    ({"data": "2026-12-01T00:00:00"}, "data deve estar no formato YYYY-MM-DD e ser uma data válida"),
+    ({"data": 1700000000}, "data deve estar no formato YYYY-MM-DD e ser uma data válida"),
+    ({"descricao": ""}, "descricao não pode ser vazia"),
+    ({"descricao": "   "}, "descricao não pode ser vazia"),
+]
+
+
+@pytest.mark.parametrize("campos,mensagem", INVALIDOS)
+def test_post_invalido_retorna_422(campos, mensagem):
+    with novo_cliente() as c:
+        r = c.post("/transacoes", json={**VALIDA, **campos})
+    assert r.status_code == 422
+    assert r.json() == {"erro": mensagem}
+
+
+@pytest.mark.parametrize("campos,mensagem", INVALIDOS)
+def test_put_invalido_retorna_422_e_nao_altera(campos, mensagem):
+    with novo_cliente() as c:
+        t = criar(c)
+        r = c.put(f"/transacoes/{t['id']}", json={**VALIDA, **campos})
+        assert r.status_code == 422
+        assert r.json() == {"erro": mensagem}
+        assert c.get("/transacoes").json() == [t]
+
+
+def test_campo_ausente_e_multiplos_erros():
+    with novo_cliente() as c:
+        r = c.post("/transacoes", json={"data": "x", "valor": -1, "tipo": "saida"})
+    assert r.status_code == 422
+    assert r.json() == {
+        "erro": "data deve estar no formato YYYY-MM-DD e ser uma data válida; "
+        "descricao é obrigatório; valor deve ser maior que zero"
+    }
+
+
+def test_descricao_tem_espacos_removidos():
+    with novo_cliente() as c:
+        assert criar(c, descricao="  Padaria  ")["descricao"] == "Padaria"

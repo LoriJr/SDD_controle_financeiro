@@ -54,6 +54,11 @@ requirements.txt
 - **Valor no banco**: guardado como inteiro em centavos (`valor_centavos`); convertido para `Decimal` com 2 casas na leitura.
 - **Valor no JSON**: sai como número (ex.: `123.4`, `5000.0`); o zero final pode sumir, mas o valor tem sempre no máximo 2 casas. Entrada com mais casas é arredondada (`ROUND_HALF_UP`).
 - **Ordenação de listagens**: `data` decrescente; empate por `id` decrescente (último registrado primeiro).
+- **Validação**: centralizada nos schemas Pydantic (`TransacaoEntrada`, usado por POST e PUT). Regras: `valor` > 0 (após arredondar para 2 casas), `tipo` em `entrada`/`saida`, `data` exatamente `YYYY-MM-DD` e válida (timestamps e datetimes são recusados), `descricao` não vazia (espaços nas pontas são removidos).
+- **Mensagens de erro**: em português, legíveis, citando o campo (ex.: `valor deve ser maior que zero`). Vários erros numa requisição são juntados com `"; "`. Erros genéricos do Pydantic (campo ausente, tipo errado, JSON inválido) são traduzidos em `app/errors.py`.
+- **404 e demais erros HTTP**: mesmo formato `{ "erro": "<mensagem>" }` (handler de `HTTPException` em `app/errors.py`). Transação inexistente: `Transação não encontrada`.
+- **PUT**: substituição completa; todos os campos são obrigatórios. **DELETE**: 204 sem corpo.
+- **Sem `GET /transacoes/{id}`**: não faz parte do contrato; "buscar depois retorna 404" é verificado por PUT/DELETE no id removido.
 - **Banco nos testes**: a variável de ambiente `GASTOS_DB_PATH` sobrescreve o caminho do banco; `tests/conftest.py` usa um arquivo temporário por teste.
 
 ## Fluxo de trabalho (SDD)
