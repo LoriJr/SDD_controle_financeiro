@@ -14,7 +14,7 @@ NAO_ENCONTRADA = "Transação não encontrada"
 def _checar_categoria(payload: TransacaoEntrada) -> None:
     if payload.categoria_id is not None and not repo_categorias.existe(payload.categoria_id):
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            status_code=422,
             detail="categoria_id não existe",
         )
 

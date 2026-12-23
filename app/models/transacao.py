@@ -25,6 +25,17 @@ def ler_data(v: Any, campo: str) -> date:
         raise ValueError(erro) from None
 
 
+def ler_texto(v: Any, campo: str) -> str:
+    """Lê um texto sem espaços nas pontas; recusa o que o SQLite não consegue gravar em UTF-8."""
+    if not isinstance(v, str):
+        raise ValueError(f"{campo} deve ser um texto")
+    try:
+        v.encode("utf-8")
+    except UnicodeEncodeError:
+        raise ValueError(f"{campo} contém caracteres inválidos") from None
+    return v.strip()
+
+
 class TransacaoEntrada(BaseModel):
     """Dados de escrita (POST e PUT), com as regras de validação."""
 
@@ -42,9 +53,7 @@ class TransacaoEntrada(BaseModel):
     @field_validator("descricao", mode="before")
     @classmethod
     def validar_descricao(cls, v: Any) -> str:
-        if not isinstance(v, str):
-            raise ValueError("descricao deve ser um texto")
-        v = v.strip()
+        v = ler_texto(v, "descricao")
         if not v:
             raise ValueError("descricao não pode ser vazia")
         return v
@@ -58,8 +67,9 @@ class TransacaoEntrada(BaseModel):
 
     @field_validator("valor", mode="before")
     @classmethod
-    def rejeitar_booleano(cls, v: Any) -> Any:
-        if isinstance(v, bool):
+    def rejeitar_nao_numerico(cls, v: Any) -> Any:
+        # Decimal aceita "1_0" como 10.
+        if isinstance(v, bool) or (isinstance(v, str) and "_" in v):
             raise ValueError("valor deve ser um número")
         return v
 
@@ -117,7 +127,7 @@ class FiltrosTransacao(BaseModel):
         if v in (None, ""):
             return None
         try:
-            valor = Decimal(v)
+            valor = None if "_" in v else Decimal(v)  # Decimal aceita "1_0" como 10
         except InvalidOperation:
             valor = None
         if valor is None or not valor.is_finite():

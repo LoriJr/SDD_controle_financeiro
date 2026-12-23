@@ -12,7 +12,7 @@ def criar_categoria(payload: CategoriaEntrada) -> Categoria:
         return repo.criar(payload)
     except repo.NomeDuplicado:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            status_code=422,
             detail="já existe uma categoria com esse nome",
         ) from None
 

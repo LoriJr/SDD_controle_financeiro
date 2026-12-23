@@ -1,3 +1,4 @@
+import json
 import sqlite3
 
 import pytest
@@ -47,6 +48,21 @@ def test_nome_vazio_ou_ausente_retorna_422():
     with TestClient(app) as c:
         assert c.post("/categorias", json={"nome": "  "}).json() == {"erro": "nome não pode ser vazio"}
         assert c.post("/categorias", json={}).json() == {"erro": "nome é obrigatório"}
+
+
+@pytest.mark.parametrize(
+    "nome,mensagem",
+    [(123, "nome deve ser um texto"), ("a\ud800", "nome contém caracteres inválidos")],
+)
+def test_nome_invalido_retorna_422(nome, mensagem):
+    with TestClient(app) as c:
+        r = c.post(
+            "/categorias",
+            content=json.dumps({"nome": nome}),  # json= do cliente não envia surrogates
+            headers={"content-type": "application/json"},
+        )
+        assert r.status_code == 422
+        assert r.json() == {"erro": mensagem}
 
 
 # ---------- associação ----------

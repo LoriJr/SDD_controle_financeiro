@@ -132,6 +132,7 @@ def test_valores_enormes_nao_quebram(c, cenario):
         assert filtrar(c, valor_min=enorme) == []
         assert len(filtrar(c, valor_max=enorme)) == 8
     assert len(filtrar(c, valor_min="0")) == 8
+    assert filtrar(c, valor_max="0") == []
 
 
 # ---------- erros ----------
@@ -160,7 +161,9 @@ FORMATO = "deve estar no formato YYYY-MM-DD e ser uma data válida"
         ({"data_inicio": "01/08/2026"}, f"data_inicio {FORMATO}"),
         ({"data_fim": "2026-02-30"}, f"data_fim {FORMATO}"),
         ({"data_fim": "2026-08-01T00:00:00"}, f"data_fim {FORMATO}"),
+        ({"valor_min": "5", "valor_max": "0"}, "valor_min não pode ser maior que valor_max"),
         ({"valor_min": "abc"}, "valor_min deve ser um número"),
+        ({"valor_min": "1_0"}, "valor_min deve ser um número"),
         ({"valor_max": "NaN"}, "valor_max deve ser um número"),
         ({"valor_max": "Infinity"}, "valor_max deve ser um número"),
         ({"valor_min": "-1"}, "valor_min não pode ser negativo"),

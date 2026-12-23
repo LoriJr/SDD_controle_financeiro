@@ -1,3 +1,5 @@
+import json
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -108,11 +110,21 @@ def test_id_inexistente_retorna_404(id):
             assert r.json() == {"erro": "Transação não encontrada"}
 
 
+def corpo_json(dados: dict) -> dict:
+    """Argumentos da requisição com escapes \\uXXXX (o json= do cliente não envia surrogates)."""
+    return {"content": json.dumps(dados), "headers": {"content-type": "application/json"}}
+
+
 INVALIDOS = [
     ({"valor": 0}, "valor deve ser maior que zero"),
     ({"valor": -10}, "valor deve ser maior que zero"),
     ({"valor": 0.001}, "valor deve ser maior que zero"),
     ({"valor": "abc"}, "valor deve ser um número"),
+    ({"valor": True}, "valor deve ser um número"),
+    ({"valor": "1_0"}, "valor deve ser um número"),
+    ({"valor": "NaN"}, "valor deve ser um número"),
+    ({"valor": "Infinity"}, "valor deve ser um número"),
+    ({"categoria_id": True}, "categoria_id deve ser um número inteiro"),
     ({"valor": 1000000000}, "valor deve ser no máximo 999999999.99"),
     ({"valor": 1e20}, "valor deve ser no máximo 999999999.99"),
     ({"valor": "1e999999"}, "valor deve ser no máximo 999999999.99"),
@@ -125,13 +137,15 @@ INVALIDOS = [
     ({"data": 1700000000}, "data deve estar no formato YYYY-MM-DD e ser uma data válida"),
     ({"descricao": ""}, "descricao não pode ser vazia"),
     ({"descricao": "   "}, "descricao não pode ser vazia"),
+    ({"descricao": 123}, "descricao deve ser um texto"),
+    ({"descricao": "a\ud800"}, "descricao contém caracteres inválidos"),
 ]
 
 
 @pytest.mark.parametrize("campos,mensagem", INVALIDOS)
 def test_post_invalido_retorna_422(campos, mensagem):
     with novo_cliente() as c:
-        r = c.post("/transacoes", json={**VALIDA, **campos})
+        r = c.post("/transacoes", **corpo_json({**VALIDA, **campos}))
     assert r.status_code == 422
     assert r.json() == {"erro": mensagem}
 
@@ -140,7 +154,7 @@ def test_post_invalido_retorna_422(campos, mensagem):
 def test_put_invalido_retorna_422_e_nao_altera(campos, mensagem):
     with novo_cliente() as c:
         t = criar(c)
-        r = c.put(f"/transacoes/{t['id']}", json={**VALIDA, **campos})
+        r = c.put(f"/transacoes/{t['id']}", **corpo_json({**VALIDA, **campos}))
         assert r.status_code == 422
         assert r.json() == {"erro": mensagem}
         assert c.get("/transacoes").json() == [t]
@@ -164,3 +178,38 @@ def test_valor_maximo_e_aceito():
 def test_descricao_tem_espacos_removidos():
     with novo_cliente() as c:
         assert criar(c, descricao="  Padaria  ")["descricao"] == "Padaria"
+
+
+def test_mesma_data_lista_ultima_registrada_primeiro():
+    with novo_cliente() as c:
+        ids = [criar(c)["id"] for _ in range(3)]
+        assert [t["id"] for t in c.get("/transacoes").json()] == ids[::-1]
+
+
+def test_meio_centavo_arredonda_para_cima():
+    with novo_cliente() as c:
+        assert criar(c, valor="0.125")["valor"] == 0.13
+
+
+@pytest.mark.parametrize(
+    "corpo,status,mensagem",
+    [
+        (b"{", 422, "corpo da requisição não é um JSON válido"),
+        (b"", 422, "corpo da requisição é obrigatório"),
+        (b"[]", 422, "corpo da requisição deve ser um objeto JSON"),
+        (b"\xff\xfe{", 400, "não foi possível ler o corpo da requisição"),
+    ],
+)
+def test_corpo_invalido(corpo, status, mensagem):
+    with novo_cliente() as c:
+        r = c.post("/transacoes", content=corpo, headers={"content-type": "application/json"})
+    assert r.status_code == status
+    assert r.json() == {"erro": mensagem}
+
+
+def test_rota_e_metodo_inexistentes_em_portugues():
+    with novo_cliente() as c:
+        r = c.get("/nada")
+        assert (r.status_code, r.json()) == (404, {"erro": "rota não encontrada"})
+        r = c.patch("/transacoes")
+        assert (r.status_code, r.json()) == (405, {"erro": "método não permitido"})
