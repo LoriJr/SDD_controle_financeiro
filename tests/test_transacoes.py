@@ -23,6 +23,7 @@ def test_post_retorna_201_com_id():
         "descricao": "Salário",
         "valor": 5000.0,
         "tipo": "entrada",
+        "categoria_id": None,
     }
 
 
@@ -83,8 +84,9 @@ def test_put_altera_campos_e_reflete_no_get():
         novo = {"data": "2026-12-11", "descricao": "Salário", "valor": 4500.5, "tipo": "entrada"}
         r = c.put(f"/transacoes/{t['id']}", json=novo)
         assert r.status_code == 200
-        assert r.json() == {"id": t["id"], **novo}
-        assert c.get("/transacoes").json() == [{"id": t["id"], **novo}]
+        esperado = {"id": t["id"], **novo, "categoria_id": None}
+        assert r.json() == esperado
+        assert c.get("/transacoes").json() == [esperado]
 
 
 def test_delete_remove_e_depois_retorna_404():

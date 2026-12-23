@@ -33,9 +33,9 @@ app/
   main.py          # instância FastAPI, lifespan (cria o banco), /health
   database.py      # caminho do SQLite, get_connection(), init_db()
   errors.py        # handler de validação → 422 {"erro": "..."}
-  models/          # modelos Pydantic (entrada/saída da API)
-  repositories/    # acesso a dados (SQL com sqlite3), um módulo por recurso
-  routers/         # routers FastAPI, um por recurso
+  models/          # modelos Pydantic (entrada/saída da API): transacao, categoria
+  repositories/    # acesso a dados (SQL com sqlite3): transacoes, categorias
+  routers/         # routers FastAPI: /transacoes, /categorias
 data/              # arquivo do banco (gastos.db), fora do git
 tests/             # testes pytest
 specs/             # specs das funcionalidades (fonte da verdade)
@@ -59,6 +59,16 @@ requirements.txt
 - **404 e demais erros HTTP**: mesmo formato `{ "erro": "<mensagem>" }` (handler de `HTTPException` em `app/errors.py`). Transação inexistente: `Transação não encontrada`.
 - **PUT**: substituição completa; todos os campos são obrigatórios. **DELETE**: 204 sem corpo.
 - **Sem `GET /transacoes/{id}`**: não faz parte do contrato; "buscar depois retorna 404" é verificado por PUT/DELETE no id removido.
+- **Categoria na transação (aula 3)**: `categoria_id` é **opcional** (pode ser `null`). Motivo: a spec exige compatibilidade com transações antigas sem categoria; torná-la obrigatória deixaria o banco com registros que a API não aceitaria (e quebraria PUT em transações antigas). Nos resumos, transações sem categoria entram como "sem categoria".
+- **`categoria_id` inexistente** no POST/PUT de transação: HTTP 422 `{ "erro": "categoria_id não existe" }`.
+- **Filtro por categoria inexistente** (`GET /transacoes?categoria=...`): retorna **200 com lista vazia** `[]`, nunca 404. Motivo: 404 é para recurso de caminho inexistente; o filtro só restringe uma coleção que existe, e assim fica consistente com os filtros combinados da aula 5 e com o "sem resultados → vazio/zeros" da aula 4.
+- **Valor do filtro `categoria`**: se for só dígitos, é tratado como `id`; caso contrário, como `nome`.
+- **Nomes de categoria**: comparação sem diferenciar maiúsculas/minúsculas, tanto no filtro quanto na unicidade (`Alimentacao` e `alimentacao` são o mesmo nome → duplicado retorna 422).
+- **PUT e categoria**: como o PUT é substituição completa, omitir `categoria_id` remove a categoria da transação (`null`).
+- **Unicidade de nome**: coluna `categorias.nome_chave` (`nome.strip().casefold()`) com `UNIQUE`; não usamos `COLLATE NOCASE` porque ele só ignora maiúsculas em ASCII (falharia com `ALIMENTAÇÃO`). Acentos **não** são ignorados (`alimentacao` ≠ `alimentação`).
+- **Filtro vazio**: `?categoria=` (vazio) equivale a não filtrar.
+- **Chave estrangeira**: `get_connection()` liga `PRAGMA foreign_keys = ON` (o SQLite vem com isso desligado).
+- **Migrações**: feitas em `init_db()` de forma idempotente (ex.: `ALTER TABLE ... ADD COLUMN` só se a coluna não existir, checado via `PRAGMA table_info`). Nunca apagar/recriar tabelas com dados.
 - **Banco nos testes**: a variável de ambiente `GASTOS_DB_PATH` sobrescreve o caminho do banco; `tests/conftest.py` usa um arquivo temporário por teste.
 
 ## Fluxo de trabalho (SDD)

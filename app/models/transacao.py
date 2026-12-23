@@ -20,6 +20,7 @@ class TransacaoEntrada(BaseModel):
     descricao: str
     valor: Valor
     tipo: Literal["entrada", "saida"]
+    categoria_id: int | None = None
 
     @field_validator("data", mode="before")
     @classmethod
@@ -64,6 +65,13 @@ class TransacaoEntrada(BaseModel):
             raise ValueError("valor deve ser maior que zero")
         return v
 
+    @field_validator("categoria_id", mode="before")
+    @classmethod
+    def validar_categoria_id(cls, v: Any) -> Any:
+        if isinstance(v, bool):
+            raise ValueError("categoria_id deve ser um número inteiro")
+        return v
+
 
 class Transacao(BaseModel):
     id: int
@@ -71,3 +79,4 @@ class Transacao(BaseModel):
     descricao: str
     valor: Valor
     tipo: Literal["entrada", "saida"]
+    categoria_id: int | None = None

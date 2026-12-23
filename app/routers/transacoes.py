@@ -1,6 +1,7 @@
 from fastapi import APIRouter, HTTPException, Response, status
 
 from app.models.transacao import Transacao, TransacaoEntrada
+from app.repositories import categorias as repo_categorias
 from app.repositories import transacoes as repo
 
 router = APIRouter(prefix="/transacoes", tags=["transacoes"])
@@ -8,18 +9,28 @@ router = APIRouter(prefix="/transacoes", tags=["transacoes"])
 NAO_ENCONTRADA = "Transação não encontrada"
 
 
+def _checar_categoria(payload: TransacaoEntrada) -> None:
+    if payload.categoria_id is not None and not repo_categorias.existe(payload.categoria_id):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="categoria_id não existe",
+        )
+
+
 @router.post("", response_model=Transacao, status_code=status.HTTP_201_CREATED)
 def criar_transacao(payload: TransacaoEntrada) -> Transacao:
+    _checar_categoria(payload)
     return repo.criar(payload)
 
 
 @router.get("", response_model=list[Transacao])
-def listar_transacoes() -> list[Transacao]:
-    return repo.listar()
+def listar_transacoes(categoria: str | None = None) -> list[Transacao]:
+    return repo.listar(categoria.strip() if categoria else None)
 
 
 @router.put("/{id}", response_model=Transacao)
 def atualizar_transacao(id: int, payload: TransacaoEntrada) -> Transacao:
+    _checar_categoria(payload)
     transacao = repo.atualizar(id, payload)
     if transacao is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=NAO_ENCONTRADA)
