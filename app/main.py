@@ -4,7 +4,7 @@ from fastapi import FastAPI
 
 from app.database import init_db
 from app.errors import register_error_handlers
-from app.routers import categorias, resumo, transacoes
+from app.routers import categorias, dashboard, exportacao, resumo, transacoes
 
 
 @asynccontextmanager
@@ -18,6 +18,8 @@ register_error_handlers(app)
 app.include_router(transacoes.router)
 app.include_router(categorias.router)
 app.include_router(resumo.router)
+app.include_router(exportacao.router)
+app.include_router(dashboard.router)
 
 
 @app.get("/health")

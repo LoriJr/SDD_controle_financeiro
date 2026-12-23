@@ -20,6 +20,7 @@ pip install -r requirements.txt
 uvicorn app.main:app --reload
 ```
 
+- Dashboard: http://127.0.0.1:8000/
 - API: http://127.0.0.1:8000
 - Documentação interativa: http://127.0.0.1:8000/docs
 - Health check: `GET /health` → `{"status": "ok"}`
@@ -30,17 +31,22 @@ uvicorn app.main:app --reload
 ```
 app/
   __init__.py
+  __main__.py      # `python -m app`: sobe o Uvicorn lendo HOST e PORT do ambiente
   main.py          # instância FastAPI, lifespan (cria o banco), /health
   database.py      # caminho do SQLite, get_connection(), init_db()
+  exportacao.py    # geração do CSV (módulo csv)
+  static/          # dashboard.html
   errors.py        # handler de validação → 422 {"erro": "..."}
   models/          # modelos Pydantic (entrada/saída da API): transacao, categoria, resumo
   repositories/    # acesso a dados (SQL com sqlite3): transacoes, categorias, resumo
-  routers/         # routers FastAPI: /transacoes, /categorias, /saldo e /resumo
+  routers/         # routers FastAPI: /transacoes, /categorias, /saldo e /resumo, /export.csv, / (dashboard)
 data/              # arquivo do banco (gastos.db), fora do git
 tests/             # testes pytest
 specs/             # specs das funcionalidades (fonte da verdade)
 docs/              # material de apoio
 requirements.txt
+Dockerfile         # imagem de deploy (.dockerignore só deixa entrar app/ e requirements.txt)
+.env.example       # modelo das variáveis de ambiente (.env fica fora do git)
 ```
 
 ## Testes
@@ -60,10 +66,42 @@ tests/
   test_categorias.py   # categorias, associação à transação, filtro por categoria, migração
   test_resumo.py       # /saldo e /resumo: totais, quebra por categoria, mês vazio ou inválido
   test_filtros.py      # filtros de /transacoes: combinados, isolados, limites e erros
+  test_exportacao.py   # /export.csv: colunas, filtros, textos especiais e erros
+  test_dashboard.py    # / serve a página e usa os endpoints existentes
+  test_config.py       # HOST e PORT do ambiente
 ```
 
 - Os testes chamam a API pelo `TestClient` do FastAPI, usado com `with` para rodar o lifespan (`init_db()`). Nunca usam `data/gastos.db`.
 - Cada spec nova ganha os próprios testes; a suíte inteira deve passar antes de cada commit.
+
+## Deploy
+
+Toda a configuração vem de variáveis de ambiente (modelo em `.env.example`; o app não lê `.env` sozinho):
+
+| Variável | Padrão local | No contêiner | Para quê |
+|---|---|---|---|
+| `PORT` | `8000` | `8000` | porta; valor inválido encerra o app com mensagem |
+| `HOST` | `127.0.0.1` | `0.0.0.0` | endereço em que o app escuta |
+| `GASTOS_DB_PATH` | `data/gastos.db` | `/data/gastos.db` | arquivo do SQLite |
+
+```bash
+docker build -t gastos .
+docker run -d --name gastos -e PORT=8080 -p 127.0.0.1:8080:8080 -v gastos-dados:/data gastos
+```
+
+Numa hospedagem com contêiner:
+
+1. Enviar o código ao GitHub e criar o serviço a partir do repositório (ela usa o `Dockerfile`).
+2. Montar um disco persistente em `/data`.
+3. Configurar as variáveis no painel: `PORT`, se a hospedagem não a definir sozinha. `HOST` e `GASTOS_DB_PATH` já vêm certos na imagem.
+4. Usar `/health` como verificação de saúde, com uma única instância.
+5. Restringir o acesso antes de cadastrar dados reais.
+6. Conferir `/health`, `/` e `/export.csv` na URL pública; cadastrar uma transação, publicar de novo e ver se ela continua lá.
+
+- **Disco persistente em `/data` é obrigatório**: sem ele, os dados somem a cada nova publicação. O contêiner roda com o usuário de uid 1000, que precisa poder gravar ali.
+- **Uma instância só**: o SQLite é um arquivo local.
+- **Sem autenticação** (fora do escopo da spec): quem tiver a URL vê, altera e apaga tudo. Não publicar com dados reais sem uma proteção na frente (ex.: acesso restrito da hospedagem).
+- Nenhuma credencial no código; o app hoje não usa nenhuma.
 
 ## Convenções
 
@@ -100,6 +138,9 @@ tests/
 - **Contrato de `GET /saldo`**: `{ entradas, saidas, saldo }`, somando todas as transações.
 - **Contrato de `GET /resumo?mes=YYYY-MM`**: `{ mes, entradas, saidas, saldo, por_categoria: [{ categoria, total }] }`. `mes` repete o valor pedido, `categoria` é o nome (texto) e `saldo` = `entradas` - `saidas` (pode ser negativo). Ex.: `{"mes": "2026-08", "entradas": 5000.0, "saidas": 123.4, "saldo": 4876.6, "por_categoria": [{"categoria": "alimentacao", "total": 123.4}]}`. Mês sem transações: 200 com zeros e `por_categoria: []`.
 - **Parâmetro `mes`**: obrigatório, exatamente `YYYY-MM` e mês válido (tipo `Mes` em `app/models/resumo.py`); caso contrário, 422.
+- **`GET /export.csv` (aula 6)**: mesmos filtros, validação e ordem de `GET /transacoes`. Colunas `id,data,descricao,valor,tipo,categoria_id,categoria`; `valor` com 2 casas e ponto (`123.40`); sem categoria → campos vazios; sem resultados → só o cabeçalho. Separador vírgula, UTF-8 com BOM (acentos no Excel).
+- **Textos no CSV saem como gravados**: uma descrição iniciada por `=` pode ser lida como fórmula por planilhas.
+- **Dashboard (`GET /`)**: HTML estático que consome `/saldo` e `/resumo`; o gráfico é do mês escolhido (padrão: mês atual). Chart.js por CDN com versão fixa e `integrity`: ao trocar a versão, recalcular o hash. Dados da API entram na página como texto (`textContent`), nunca como HTML.
 - **Banco nos testes**: a variável de ambiente `GASTOS_DB_PATH` sobrescreve o caminho do banco; `tests/conftest.py` usa um arquivo temporário por teste.
 
 ## Fluxo de trabalho (SDD)

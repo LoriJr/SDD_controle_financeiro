@@ -3,7 +3,13 @@ from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 
 from app.database import MAX_INTEIRO, get_connection, id_possivel
 from app.models.categoria import chave_nome
-from app.models.transacao import DUAS_CASAS, FiltrosTransacao, Transacao, TransacaoEntrada
+from app.models.transacao import (
+    DUAS_CASAS,
+    FiltrosTransacao,
+    Transacao,
+    TransacaoEntrada,
+    TransacaoExportada,
+)
 
 
 def _para_centavos(valor: Decimal) -> int:
@@ -76,18 +82,33 @@ def _condicoes(f: FiltrosTransacao) -> tuple[list[str], list]:
     return condicoes, params
 
 
-def listar(filtros: FiltrosTransacao) -> list[Transacao]:
-    """Lista as transações que satisfazem todos os filtros informados."""
+def _consultar(filtros: FiltrosTransacao) -> list[sqlite3.Row]:
     condicoes, params = _condicoes(filtros)
-    sql = "SELECT t.* FROM transacoes t LEFT JOIN categorias c ON c.id = t.categoria_id"
+    sql = (
+        "SELECT t.*, c.nome AS categoria "
+        "FROM transacoes t LEFT JOIN categorias c ON c.id = t.categoria_id"
+    )
     if condicoes:
         sql += " WHERE " + " AND ".join(condicoes)
     sql += " ORDER BY t.data DESC, t.id DESC"
     conn = get_connection()
     try:
-        return [_da_linha(r) for r in conn.execute(sql, params).fetchall()]
+        return conn.execute(sql, params).fetchall()
     finally:
         conn.close()
+
+
+def listar(filtros: FiltrosTransacao) -> list[Transacao]:
+    """Lista as transações que satisfazem todos os filtros informados."""
+    return [_da_linha(r) for r in _consultar(filtros)]
+
+
+def listar_para_exportar(filtros: FiltrosTransacao) -> list[TransacaoExportada]:
+    """O mesmo que `listar`, com o nome da categoria."""
+    return [
+        TransacaoExportada(**_da_linha(r).model_dump(mode="python"), categoria=r["categoria"])
+        for r in _consultar(filtros)
+    ]
 
 
 def atualizar(id: int, t: TransacaoEntrada) -> Transacao | None:

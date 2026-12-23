@@ -102,8 +102,12 @@ class Transacao(BaseModel):
     categoria_id: int | None = None
 
 
+class TransacaoExportada(Transacao):
+    categoria: str | None = None  # nome da categoria
+
+
 class FiltrosTransacao(BaseModel):
-    """Parâmetros de GET /transacoes: opcionais, limites inclusivos; vazio equivale a ausente."""
+    """Parâmetros de GET /transacoes e GET /export.csv: opcionais, limites inclusivos; vazio equivale a ausente."""
 
     categoria: str | None = None
     data_inicio: date | None = None

@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Controle de Gastos</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --pagina: #f9f9f9; --superficie: #ffffff; --texto: #191919; --texto-2: #666666;
+    --grade: #e7e7e7; --eixo: #c2c2c2; --borda: rgba(11,11,11,.10); --serie: #257de0;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --pagina: #0b0b0b; --superficie: #191919; --texto: #efefef; --texto-2: #9c9c9c;
+      --grade: #303030; --eixo: #474747; --borda: rgba(255,255,255,.10); --serie: #338ced;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--pagina); color: var(--texto);
+         font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 860px; margin: 0 auto; padding: 32px 16px; }
+  header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px; }
+  h1 { font-size: 22px; margin: 0; }
+  h2 { font-size: 18px; margin: 0; }
+  a { color: inherit; }
+  section { background: var(--superficie); border: 1px solid var(--borda); border-radius: 12px;
+            padding: 24px; margin-top: 16px; }
+  .rotulo { color: var(--texto-2); font-size: 14px; }
+  #saldo { font-size: clamp(32px, 9vw, 52px); font-weight: 600; line-height: 1.2; overflow-wrap: anywhere; }
+  .totais { display: flex; flex-wrap: wrap; gap: 8px 40px; margin-top: 16px; }
+  .totais strong { display: block; font-size: 20px; font-weight: 600; }
+  .topo { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
+  input { font: inherit; color: inherit; background: transparent; border: 1px solid var(--eixo);
+          border-radius: 8px; padding: 6px 10px; }
+  #area { position: relative; margin-top: 16px; }
+  .aviso { color: var(--texto-2); margin: 16px 0 0; }
+  details { margin-top: 16px; }
+  summary { cursor: pointer; color: var(--texto-2); font-size: 14px; }
+  table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+  th, td { text-align: left; padding: 8px 0; border-bottom: 1px solid var(--grade); overflow-wrap: anywhere; }
+  th { color: var(--texto-2); font-size: 14px; font-weight: 400; }
+  th:last-child, td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Controle de Gastos</h1>
+    <a href="export.csv">Baixar extrato (CSV)</a>
+  </header>
+
+  <section>
+    <div class="rotulo">Saldo atual</div>
+    <div id="saldo">…</div>
+    <div class="totais">
+      <div><span class="rotulo">Entradas</span><strong id="entradas">…</strong></div>
+      <div><span class="rotulo">Saídas</span><strong id="saidas">…</strong></div>
+    </div>
+    <p id="aviso-saldo" class="aviso" role="status" hidden></p>
+  </section>
+
+  <section>
+    <div class="topo">
+      <h2>Gastos por categoria</h2>
+      <label class="rotulo">Mês <input type="month" id="mes" placeholder="AAAA-MM"></label>
+    </div>
+    <div id="area" hidden><canvas id="grafico" role="img" aria-label="Gráfico de barras dos gastos por categoria; valores na tabela abaixo"></canvas></div>
+    <p id="aviso-grafico" class="aviso" role="status">Carregando…</p>
+    <details id="detalhes" hidden>
+      <summary>Ver em tabela</summary>
+      <table>
+        <thead><tr><th scope="col">Categoria</th><th scope="col">Total</th></tr></thead>
+        <tbody id="linhas"></tbody>
+      </table>
+    </details>
+  </section>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.6.3/dist/chart.umd.min.js"
+        integrity="sha384-15+MaZPOQzB6LgzespevqKOM2SRE6r5627BhWsFOtm0OQQS0adbw35Gsmt3mxPVE"
+        crossorigin="anonymous"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const moeda = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
+const cor = (nome) => getComputedStyle(document.documentElement).getPropertyValue(nome).trim();
+let grafico = null;
+let ultimaQuebra = [];
+let pedido = 0;
+
+async function buscar(url) {
+  const r = await fetch(url);
+  const corpo = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(corpo.erro || "erro " + r.status);
+  return corpo;
+}
+
+function avisar(id, texto) {
+  $(id).textContent = texto;
+  $(id).hidden = !texto;
+}
+
+async function carregarSaldo() {
+  try {
+    const s = await buscar("saldo");
+    for (const campo of ["saldo", "entradas", "saidas"]) $(campo).textContent = moeda.format(s[campo]);
+  } catch (e) {
+    for (const campo of ["saldo", "entradas", "saidas"]) $(campo).textContent = "—";
+    avisar("aviso-saldo", "Não foi possível carregar o saldo: " + e.message);
+  }
+}
+
+// Valor na ponta de cada barra.
+const rotulos = {
+  id: "rotulos",
+  afterDatasetsDraw(g) {
+    const { ctx } = g;
+    ctx.save();
+    ctx.fillStyle = cor("--texto");
+    ctx.font = "13px system-ui, sans-serif";
+    ctx.textBaseline = "middle";
+    g.getDatasetMeta(0).data.forEach((barra, i) =>
+      ctx.fillText(moeda.format(g.data.datasets[0].data[i]), barra.x + 8, barra.y));
+    ctx.restore();
+  },
+};
+
+const encurtar = (nome) => (nome.length > 18 ? nome.slice(0, 17) + "…" : nome);
+
+function desenhar(quebra) {
+  if (grafico) grafico.destroy();
+  grafico = null;
+  $("area").hidden = !quebra.length || typeof Chart === "undefined";
+  if ($("area").hidden) return;
+  $("area").style.height = quebra.length * 44 + 16 + "px";
+  grafico = new Chart($("grafico"), {
+    type: "bar",
+    data: {
+      labels: quebra.map((q) => q.categoria),
+      datasets: [{
+        data: quebra.map((q) => q.total),
+        backgroundColor: cor("--serie"),
+        maxBarThickness: 24,
+        borderRadius: 4,
+      }],
+    },
+    options: {
+      indexAxis: "y",
+      maintainAspectRatio: false,
+      animation: false,
+      layout: { padding: { right: 120 } },
+      interaction: { mode: "index", axis: "y", intersect: false },
+      plugins: {
+        legend: { display: false },
+        tooltip: { displayColors: false, callbacks: { label: (c) => moeda.format(c.parsed.x) } },
+      },
+      scales: {
+        x: { display: false, beginAtZero: true },
+        y: {
+          grid: { display: false },
+          border: { color: cor("--eixo") },
+          ticks: { color: cor("--texto-2"), font: { size: 13 }, autoSkip: false,
+                   callback(v) { return encurtar(this.getLabelForValue(v)); } },
+        },
+      },
+    },
+    plugins: [rotulos],
+  });
+}
+
+function preencherTabela(quebra) {
+  $("linhas").replaceChildren(...quebra.map((q) => {
+    const tr = document.createElement("tr");
+    for (const texto of [q.categoria, moeda.format(q.total)]) {
+      tr.appendChild(document.createElement("td")).textContent = texto;
+    }
+    return tr;
+  }));
+  $("detalhes").hidden = !quebra.length;
+}
+
+async function carregarResumo() {
+  const atual = ++pedido; // ignora respostas de um mês que já não é o escolhido
+  let quebra = [];
+  let aviso = "";
+  try {
+    quebra = (await buscar("resumo?mes=" + encodeURIComponent($("mes").value))).por_categoria;
+    if (!quebra.length) aviso = "Nenhum gasto neste mês.";
+    else if (typeof Chart === "undefined") {
+      aviso = "Não foi possível carregar o gráfico; veja os valores na tabela.";
+      $("detalhes").open = true;
+    }
+  } catch (e) {
+    aviso = "Não foi possível carregar os gastos: " + e.message;
+  }
+  if (atual !== pedido) return;
+  ultimaQuebra = quebra;
+  avisar("aviso-grafico", aviso);
+  preencherTabela(quebra);
+  desenhar(quebra);
+}
+
+const hoje = new Date();
+$("mes").value = hoje.getFullYear() + "-" + String(hoje.getMonth() + 1).padStart(2, "0");
+$("mes").addEventListener("change", carregarResumo);
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => desenhar(ultimaQuebra));
+carregarSaldo();
+carregarResumo();
+</script>
+</body>
+</html>
