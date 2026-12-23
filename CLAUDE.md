@@ -23,7 +23,7 @@ uvicorn app.main:app --reload
 - API: http://127.0.0.1:8000
 - Documentação interativa: http://127.0.0.1:8000/docs
 - Health check: `GET /health` → `{"status": "ok"}`
-- Testes: `pytest`
+- Testes: `pytest` (detalhes em [Testes](#testes))
 
 ## Estrutura de pastas
 
@@ -42,6 +42,28 @@ specs/             # specs das funcionalidades (fonte da verdade)
 docs/              # material de apoio
 requirements.txt
 ```
+
+## Testes
+
+Com o ambiente virtual ativo, na raiz do projeto:
+
+```bash
+python -m pytest                          # suíte completa
+python -m pytest tests/test_filtros.py    # um arquivo
+python -m pytest -k resumo                # só testes com "resumo" no nome
+```
+
+```
+tests/
+  conftest.py          # fixture automática: banco temporário por teste (GASTOS_DB_PATH)
+  test_transacoes.py   # criar, listar, editar, excluir, validação (422) e 404
+  test_categorias.py   # categorias, associação à transação, filtro por categoria, migração
+  test_resumo.py       # /saldo e /resumo: totais, quebra por categoria, mês vazio ou inválido
+  test_filtros.py      # filtros de /transacoes: combinados, isolados, limites e erros
+```
+
+- Os testes chamam a API pelo `TestClient` do FastAPI, usado com `with` para rodar o lifespan (`init_db()`). Nunca usam `data/gastos.db`.
+- Cada spec nova ganha os próprios testes; a suíte inteira deve passar antes de cada commit.
 
 ## Convenções
 
