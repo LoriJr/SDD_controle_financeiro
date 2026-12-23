@@ -1,11 +1,9 @@
 import sqlite3
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 
-from app.database import get_connection
+from app.database import MAX_INTEIRO, get_connection, id_possivel
 from app.models.categoria import chave_nome
 from app.models.transacao import DUAS_CASAS, FiltrosTransacao, Transacao, TransacaoEntrada
-
-_MAX_INTEIRO = 2**63 - 1  # maior INTEGER do SQLite
 
 
 def _para_centavos(valor: Decimal) -> int:
@@ -14,7 +12,7 @@ def _para_centavos(valor: Decimal) -> int:
 
 def _limite_centavos(valor: Decimal, arredondamento: str) -> int:
     """Limite de filtro em centavos: o mínimo sobe e o máximo desce, para não incluir valores fora da faixa."""
-    valor = min(valor, Decimal(_MAX_INTEIRO // 100))
+    valor = min(valor, Decimal(MAX_INTEIRO // 100))
     return _para_centavos(valor.quantize(DUAS_CASAS, rounding=arredondamento))
 
 
@@ -64,7 +62,7 @@ def _condicoes(f: FiltrosTransacao) -> tuple[list[str], list]:
     if f.categoria:
         # Só dígitos é id; senão é nome (sem diferenciar maiúsculas).
         if f.categoria.isdecimal():
-            adicionar("t.categoria_id = ?", int(min(Decimal(f.categoria), _MAX_INTEIRO)))
+            adicionar("t.categoria_id = ?", int(min(Decimal(f.categoria), MAX_INTEIRO)))
         else:
             adicionar("c.nome_chave = ?", chave_nome(f.categoria))
     if f.data_inicio:
@@ -93,6 +91,8 @@ def listar(filtros: FiltrosTransacao) -> list[Transacao]:
 
 
 def atualizar(id: int, t: TransacaoEntrada) -> Transacao | None:
+    if not id_possivel(id):
+        return None
     conn = get_connection()
     try:
         with conn:
@@ -109,6 +109,8 @@ def atualizar(id: int, t: TransacaoEntrada) -> Transacao | None:
 
 
 def excluir(id: int) -> bool:
+    if not id_possivel(id):
+        return False
     conn = get_connection()
     try:
         with conn:

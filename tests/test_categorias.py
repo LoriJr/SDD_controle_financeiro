@@ -1,5 +1,6 @@
 import sqlite3
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.database import db_path
@@ -70,14 +71,16 @@ def test_transacao_sem_categoria_continua_valida():
         assert trans(c)["categoria_id"] is None
 
 
-def test_categoria_id_inexistente_retorna_422():
+@pytest.mark.parametrize("id", [999, 2**63 - 1, 2**63, 10**20, -(10**20)])
+def test_categoria_id_inexistente_retorna_422(id):
     with TestClient(app) as c:
-        r = c.post("/transacoes", json={**TRANSACAO, "categoria_id": 999})
+        r = c.post("/transacoes", json={**TRANSACAO, "categoria_id": id})
         assert r.status_code == 422
         assert r.json() == {"erro": "categoria_id não existe"}
         t = trans(c)
-        r = c.put(f"/transacoes/{t['id']}", json={**TRANSACAO, "categoria_id": 999})
+        r = c.put(f"/transacoes/{t['id']}", json={**TRANSACAO, "categoria_id": id})
         assert r.status_code == 422
+        assert r.json() == {"erro": "categoria_id não existe"}
         assert c.get("/transacoes").json() == [t]
 
 

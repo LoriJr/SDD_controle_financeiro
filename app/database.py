@@ -3,6 +3,12 @@ import sqlite3
 from pathlib import Path
 
 DEFAULT_DB_PATH = Path(__file__).resolve().parent.parent / "data" / "gastos.db"
+MAX_INTEIRO = 2**63 - 1  # maior INTEGER do SQLite
+
+
+def id_possivel(id: int) -> bool:
+    """Falso para ids que não cabem no SQLite (e portanto não existem); consultá-los daria erro."""
+    return abs(id) <= MAX_INTEIRO
 
 
 def db_path() -> Path:

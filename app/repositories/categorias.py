@@ -1,6 +1,6 @@
 import sqlite3
 
-from app.database import get_connection
+from app.database import get_connection, id_possivel
 from app.models.categoria import Categoria, CategoriaEntrada, chave_nome
 
 
@@ -33,6 +33,8 @@ def listar() -> list[Categoria]:
 
 
 def existe(id: int) -> bool:
+    if not id_possivel(id):
+        return False
     conn = get_connection()
     try:
         return conn.execute("SELECT 1 FROM categorias WHERE id = ?", (id,)).fetchone() is not None

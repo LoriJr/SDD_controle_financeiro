@@ -100,9 +100,10 @@ def test_delete_remove_e_depois_retorna_404():
         assert c.put(f"/transacoes/{t['id']}", json=VALIDA).status_code == 404
 
 
-def test_id_inexistente_retorna_404():
+@pytest.mark.parametrize("id", [999, 2**63 - 1, 2**63, 10**20, -(10**20)])
+def test_id_inexistente_retorna_404(id):
     with novo_cliente() as c:
-        for r in (c.put("/transacoes/999", json=VALIDA), c.delete("/transacoes/999")):
+        for r in (c.put(f"/transacoes/{id}", json=VALIDA), c.delete(f"/transacoes/{id}")):
             assert r.status_code == 404
             assert r.json() == {"erro": "Transação não encontrada"}
 
