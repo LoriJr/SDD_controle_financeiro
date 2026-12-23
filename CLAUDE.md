@@ -54,7 +54,7 @@ requirements.txt
 - **Valor no banco**: guardado como inteiro em centavos (`valor_centavos`); convertido para `Decimal` com 2 casas na leitura.
 - **Valor no JSON**: sai como número (ex.: `123.4`, `5000.0`); o zero final pode sumir, mas o valor tem sempre no máximo 2 casas. Entrada com mais casas é arredondada (`ROUND_HALF_UP`).
 - **Ordenação de listagens**: `data` decrescente; empate por `id` decrescente (último registrado primeiro).
-- **Validação**: centralizada nos schemas Pydantic (`TransacaoEntrada`, usado por POST e PUT). Regras: `valor` > 0 (após arredondar para 2 casas), `tipo` em `entrada`/`saida`, `data` exatamente `YYYY-MM-DD` e válida (timestamps e datetimes são recusados), `descricao` não vazia (espaços nas pontas são removidos).
+- **Validação**: centralizada nos schemas Pydantic (`TransacaoEntrada`, usado por POST e PUT). Regras: `valor` > 0 (após arredondar para 2 casas) e no máximo `999999999.99` (evita estourar o inteiro do SQLite), `tipo` em `entrada`/`saida`, `data` exatamente `YYYY-MM-DD` e válida (timestamps e datetimes são recusados), `descricao` não vazia (espaços nas pontas são removidos).
 - **Mensagens de erro**: em português, legíveis, citando o campo (ex.: `valor deve ser maior que zero`). Vários erros numa requisição são juntados com `"; "`. Erros genéricos do Pydantic (campo ausente, tipo errado, JSON inválido) são traduzidos em `app/errors.py`.
 - **404 e demais erros HTTP**: mesmo formato `{ "erro": "<mensagem>" }` (handler de `HTTPException` em `app/errors.py`). Transação inexistente: `Transação não encontrada`.
 - **PUT**: substituição completa; todos os campos são obrigatórios. **DELETE**: 204 sem corpo.
@@ -66,7 +66,10 @@ requirements.txt
 - **Nomes de categoria**: comparação sem diferenciar maiúsculas/minúsculas, tanto no filtro quanto na unicidade (`Alimentacao` e `alimentacao` são o mesmo nome → duplicado retorna 422).
 - **PUT e categoria**: como o PUT é substituição completa, omitir `categoria_id` remove a categoria da transação (`null`).
 - **Unicidade de nome**: coluna `categorias.nome_chave` (`nome.strip().casefold()`) com `UNIQUE`; não usamos `COLLATE NOCASE` porque ele só ignora maiúsculas em ASCII (falharia com `ALIMENTAÇÃO`). Acentos **não** são ignorados (`alimentacao` ≠ `alimentação`).
-- **Filtro vazio**: `?categoria=` (vazio) equivale a não filtrar.
+- **Filtro vazio**: parâmetro vazio (ex.: `?categoria=`, `?data_inicio=`) equivale a não filtrar.
+- **Filtros de `GET /transacoes` (aula 5)**: `categoria`, `data_inicio`, `data_fim`, `valor_min`, `valor_max`; opcionais, combinados por E, com limites **inclusivos**. Validados em `FiltrosTransacao` (`app/models/transacao.py`); o repositório junta condições SQL fixas com parâmetros `?`.
+- **Filtros inválidos → 422**: data fora de `YYYY-MM-DD`, valor não numérico ou negativo (zero é aceito), período invertido (`data_inicio não pode ser maior que data_fim`) ou faixa invertida (`valor_min não pode ser maior que valor_max`).
+- **Casas extras em `valor_min`/`valor_max`**: não usam `ROUND_HALF_UP`; o mínimo sobe e o máximo desce para o centavo (`valor_min=10.001` não traz 10.00).
 - **Chave estrangeira**: `get_connection()` liga `PRAGMA foreign_keys = ON` (o SQLite vem com isso desligado).
 - **Migrações**: feitas em `init_db()` de forma idempotente (ex.: `ALTER TABLE ... ADD COLUMN` só se a coluna não existir, checado via `PRAGMA table_info`). Nunca apagar/recriar tabelas com dados.
 - **Agregações (aula 4)**: somas feitas em SQL sobre `valor_centavos` (inteiros); convertidas para `Decimal` só na leitura. Sem transações → zeros.

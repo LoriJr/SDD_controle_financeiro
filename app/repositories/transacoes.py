@@ -1,13 +1,21 @@
 import sqlite3
-from decimal import Decimal
+from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 
 from app.database import get_connection
 from app.models.categoria import chave_nome
-from app.models.transacao import Transacao, TransacaoEntrada
+from app.models.transacao import DUAS_CASAS, FiltrosTransacao, Transacao, TransacaoEntrada
+
+_MAX_INTEIRO = 2**63 - 1  # maior INTEGER do SQLite
 
 
 def _para_centavos(valor: Decimal) -> int:
     return int(valor * 100)
+
+
+def _limite_centavos(valor: Decimal, arredondamento: str) -> int:
+    """Limite de filtro em centavos: o mínimo sobe e o máximo desce, para não incluir valores fora da faixa."""
+    valor = min(valor, Decimal(_MAX_INTEIRO // 100))
+    return _para_centavos(valor.quantize(DUAS_CASAS, rounding=arredondamento))
 
 
 def _da_linha(row: sqlite3.Row) -> Transacao:
@@ -44,17 +52,38 @@ def criar(t: TransacaoEntrada) -> Transacao:
         conn.close()
 
 
-def listar(categoria: str | None = None) -> list[Transacao]:
-    """Lista transações; `categoria` só com dígitos é id, senão nome (sem diferenciar maiúsculas)."""
-    sql = "SELECT t.* FROM transacoes t"
-    params: tuple = ()
-    if categoria:
-        if categoria.isdigit():
-            sql += " WHERE t.categoria_id = ?"
-            params = (int(categoria),)
+def _condicoes(f: FiltrosTransacao) -> tuple[list[str], list]:
+    """Condições SQL (textos fixos) e seus parâmetros, na mesma ordem."""
+    condicoes: list[str] = []
+    params: list = []
+
+    def adicionar(condicao: str, param) -> None:
+        condicoes.append(condicao)
+        params.append(param)
+
+    if f.categoria:
+        # Só dígitos é id; senão é nome (sem diferenciar maiúsculas).
+        if f.categoria.isdecimal():
+            adicionar("t.categoria_id = ?", int(min(Decimal(f.categoria), _MAX_INTEIRO)))
         else:
-            sql += " JOIN categorias c ON c.id = t.categoria_id WHERE c.nome_chave = ?"
-            params = (chave_nome(categoria),)
+            adicionar("c.nome_chave = ?", chave_nome(f.categoria))
+    if f.data_inicio:
+        adicionar("t.data >= ?", f.data_inicio.isoformat())
+    if f.data_fim:
+        adicionar("t.data <= ?", f.data_fim.isoformat())
+    if f.valor_min is not None:
+        adicionar("t.valor_centavos >= ?", _limite_centavos(f.valor_min, ROUND_CEILING))
+    if f.valor_max is not None:
+        adicionar("t.valor_centavos <= ?", _limite_centavos(f.valor_max, ROUND_FLOOR))
+    return condicoes, params
+
+
+def listar(filtros: FiltrosTransacao) -> list[Transacao]:
+    """Lista as transações que satisfazem todos os filtros informados."""
+    condicoes, params = _condicoes(filtros)
+    sql = "SELECT t.* FROM transacoes t LEFT JOIN categorias c ON c.id = t.categoria_id"
+    if condicoes:
+        sql += " WHERE " + " AND ".join(condicoes)
     sql += " ORDER BY t.data DESC, t.id DESC"
     conn = get_connection()
     try:

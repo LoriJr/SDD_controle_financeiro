@@ -112,6 +112,10 @@ INVALIDOS = [
     ({"valor": -10}, "valor deve ser maior que zero"),
     ({"valor": 0.001}, "valor deve ser maior que zero"),
     ({"valor": "abc"}, "valor deve ser um número"),
+    ({"valor": 1000000000}, "valor deve ser no máximo 999999999.99"),
+    ({"valor": 1e20}, "valor deve ser no máximo 999999999.99"),
+    ({"valor": "1e999999"}, "valor deve ser no máximo 999999999.99"),
+    ({"valor": -1e30}, "valor deve ser maior que zero"),
     ({"tipo": "outro"}, "tipo deve ser 'entrada' ou 'saida'"),
     ({"tipo": "Entrada"}, "tipo deve ser 'entrada' ou 'saida'"),
     ({"data": "10/12/2026"}, "data deve estar no formato YYYY-MM-DD e ser uma data válida"),
@@ -149,6 +153,11 @@ def test_campo_ausente_e_multiplos_erros():
         "erro": "data deve estar no formato YYYY-MM-DD e ser uma data válida; "
         "descricao é obrigatório; valor deve ser maior que zero"
     }
+
+
+def test_valor_maximo_e_aceito():
+    with novo_cliente() as c:
+        assert criar(c, valor=999999999.99)["valor"] == 999999999.99
 
 
 def test_descricao_tem_espacos_removidos():

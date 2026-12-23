@@ -1,6 +1,8 @@
-from fastapi import APIRouter, HTTPException, Response, status
+from typing import Annotated
 
-from app.models.transacao import Transacao, TransacaoEntrada
+from fastapi import APIRouter, HTTPException, Query, Response, status
+
+from app.models.transacao import FiltrosTransacao, Transacao, TransacaoEntrada
 from app.repositories import categorias as repo_categorias
 from app.repositories import transacoes as repo
 
@@ -24,8 +26,8 @@ def criar_transacao(payload: TransacaoEntrada) -> Transacao:
 
 
 @router.get("", response_model=list[Transacao])
-def listar_transacoes(categoria: str | None = None) -> list[Transacao]:
-    return repo.listar(categoria.strip() if categoria else None)
+def listar_transacoes(filtros: Annotated[FiltrosTransacao, Query()]) -> list[Transacao]:
+    return repo.listar(filtros)
 
 
 @router.put("/{id}", response_model=Transacao)
