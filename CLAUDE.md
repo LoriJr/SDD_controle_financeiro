@@ -33,9 +33,9 @@ app/
   main.py          # instância FastAPI, lifespan (cria o banco), /health
   database.py      # caminho do SQLite, get_connection(), init_db()
   errors.py        # handler de validação → 422 {"erro": "..."}
-  models/          # modelos Pydantic (entrada/saída da API): transacao, categoria
-  repositories/    # acesso a dados (SQL com sqlite3): transacoes, categorias
-  routers/         # routers FastAPI: /transacoes, /categorias
+  models/          # modelos Pydantic (entrada/saída da API): transacao, categoria, resumo
+  repositories/    # acesso a dados (SQL com sqlite3): transacoes, categorias, resumo
+  routers/         # routers FastAPI: /transacoes, /categorias, /saldo e /resumo
 data/              # arquivo do banco (gastos.db), fora do git
 tests/             # testes pytest
 specs/             # specs das funcionalidades (fonte da verdade)
@@ -69,6 +69,11 @@ requirements.txt
 - **Filtro vazio**: `?categoria=` (vazio) equivale a não filtrar.
 - **Chave estrangeira**: `get_connection()` liga `PRAGMA foreign_keys = ON` (o SQLite vem com isso desligado).
 - **Migrações**: feitas em `init_db()` de forma idempotente (ex.: `ALTER TABLE ... ADD COLUMN` só se a coluna não existir, checado via `PRAGMA table_info`). Nunca apagar/recriar tabelas com dados.
+- **Agregações (aula 4)**: somas feitas em SQL sobre `valor_centavos` (inteiros); convertidas para `Decimal` só na leitura. Sem transações → zeros.
+- **`por_categoria` no resumo**: soma **só saídas** (a spec pede "quebra de gastos") e traz apenas categorias com gasto no mês. Ordem: `total` decrescente; empate por nome. Saídas sem categoria entram como `"sem categoria"`; o agrupamento é por `categoria_id`, não por nome.
+- **Contrato de `GET /saldo`**: `{ entradas, saidas, saldo }`, somando todas as transações.
+- **Contrato de `GET /resumo?mes=YYYY-MM`**: `{ mes, entradas, saidas, saldo, por_categoria: [{ categoria, total }] }`. `mes` repete o valor pedido, `categoria` é o nome (texto) e `saldo` = `entradas` - `saidas` (pode ser negativo). Ex.: `{"mes": "2026-08", "entradas": 5000.0, "saidas": 123.4, "saldo": 4876.6, "por_categoria": [{"categoria": "alimentacao", "total": 123.4}]}`. Mês sem transações: 200 com zeros e `por_categoria: []`.
+- **Parâmetro `mes`**: obrigatório, exatamente `YYYY-MM` e mês válido (tipo `Mes` em `app/models/resumo.py`); caso contrário, 422.
 - **Banco nos testes**: a variável de ambiente `GASTOS_DB_PATH` sobrescreve o caminho do banco; `tests/conftest.py` usa um arquivo temporário por teste.
 
 ## Fluxo de trabalho (SDD)
